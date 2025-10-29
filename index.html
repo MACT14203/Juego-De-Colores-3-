@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>JUEGO DE COLORES</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f172a">
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+<style>
+  :root{
+    --token: 120px; /* se recalcula por JS */
+    --gap: clamp(8px, 1.6vmin, 22px);
+    --pad: clamp(8px, 2vmin, 26px);
+    --bg:#ffffff; --card:#f6f7fb; --accent:#16a34a; --text:#0b0f13; --muted:#5b6672; --border:#d9dfe6;
+    --shadow:0 10px 26px rgba(0,0,0,.10);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%; margin:0; background:var(--bg); color:var(--text);}
+  body{font-family:ui-sans-serif, system-ui,-apple-system, Segoe UI, Roboto, Helvetica, Arial; touch-action:none; overscroll-behavior:contain;}
+
+  #app{
+    position:fixed; inset:0;
+    padding-top:calc(var(--safe-top));
+    padding-right:calc(var(--safe-right));
+    padding-bottom:calc(var(--safe-bottom));
+    padding-left:calc(var(--safe-left));
+    display:grid; grid-template-rows:auto 1fr auto; background:var(--bg);
+  }
+  header{display:flex; align-items:center; justify-content:space-between; padding:var(--pad); border-bottom:1px solid var(--border); background:#fff;}
+  header h1{font-size:clamp(18px,3.2vmin,32px); margin:0; letter-spacing:.3px; text-transform:uppercase}
+  .controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  button{background:#0f172a; color:#fff; border:1px solid rgba(0,0,0,.06); padding:10px 14px; border-radius:12px; cursor:pointer; font-weight:600;}
+  button:hover{filter:brightness(1.08)}
+  .pill{font-size:clamp(11px,1.8vmin,14px); padding:6px 10px; color:var(--muted); background:#eef2f7; border-radius:999px; border:1px solid var(--border)}
+  select{appearance:none; padding:8px 12px; border:1px solid var(--border); border-radius:10px; background:#fff; color:#111; font-weight:600; font-size:clamp(12px,1.8vmin,16px)}
+
+  .board{display:grid; grid-template-columns:1fr 1fr; gap:var(--gap); height:100%; padding:var(--pad); overflow:hidden; background:linear-gradient(180deg,#ffffff 0%, #fafbfe 100%);}
+  .col{background:var(--card); border:1px solid var(--border); border-radius:18px; padding:var(--pad); position:relative; display:grid; grid-template-rows:auto 1fr; min-height:0; overflow:hidden;}
+  .col h2{margin:0 0 10px 0; font-size:clamp(14px,2.2vmin,20px); color:var(--muted); font-weight:700; letter-spacing:.4px}
+
+  /* Tray 3x3 fijo, sin scroll; targets auto-fit, sin scroll */
+  .tray{
+    display:grid;
+    grid-template-columns:repeat(3, var(--token));
+    grid-auto-rows:var(--token);
+    gap:var(--gap);
+    justify-content:center;
+    align-content:center;
+    height:100%;
+  }
+  .targets{
+    display:grid;
+    gap:var(--gap);
+    align-content:center;
+    justify-content:center;
+    grid-template-columns:repeat(auto-fit, minmax(var(--token), 1fr));
+    grid-auto-rows:var(--token);
+    height:100%;
+  }
+
+  /* Círculos */
+  @keyframes pulse{0%{transform:scale(1)}50%{transform:scale(1.05)}100%{transform:scale(1)}}
+  .token{
+    width:var(--token); height:var(--token); border-radius:50%;
+    border:4px solid rgba(0,0,0,.08);
+    box-shadow:0 10px 22px rgba(0,0,0,.12), inset 0 0 0 2px rgba(255,255,255,.6);
+    position:relative; touch-action:none; user-select:none;
+    animation:pulse 2.2s ease-in-out infinite; z-index:2; transition:box-shadow .15s ease
+  }
+  .token.dragging{animation-play-state:paused; box-shadow:0 14px 26px rgba(0,0,0,.18), inset 0 0 0 2px rgba(255,255,255,.7); z-index:2147483000}
+
+  .target{
+    width:var(--token); height:var(--token); border-radius:50%;
+    border:4px dashed rgba(0,0,0,.18); background:#ffffff;
+    display:flex; align-items:center; justify-content:center; position:relative;
+    transition:border-color .15s ease, transform .12s ease, background .15s ease;
+    margin-inline:auto; --fill:transparent; overflow:visible; z-index:1; cursor:pointer
+  }
+  .target .word{
+    position:absolute; z-index:2; font-weight:900; letter-spacing:.3px; text-transform:capitalize;
+    font-size:clamp(12px,1.9vmin,18px); padding:2px 6px; border-radius:8px; text-shadow:0 1px 0 rgba(255,255,255,.6); color:#0b0f13;
+  }
+  .target.hot{border-color:var(--accent); transform:translateY(-1px)}
+  .target.filled{border-style:solid; border-color:rgba(0,0,0,.12); background:var(--fill);}
+
+  #winOverlay{position:absolute; inset:0; background:rgba(255,255,255,0.92); backdrop-filter:saturate(1.2) blur(2px); display:none; align-items:center; justify-content:center; flex-direction:column; gap:18px; z-index:99999; text-align:center; padding:var(--pad);}
+  #winOverlay .face{font-size:clamp(64px,12vmin,140px)}
+  #winOverlay .msg{font-size:clamp(20px,4vmin,40px); font-weight:900}
+  #winOverlay .sub{font-size:clamp(14px,2.6vmin,20px); color:#334155}
+  #winResetBtn{padding:12px 18px; border-radius:12px; font-size:clamp(12px,2vmin,18px);}
+
+  #confetti{position:absolute; inset:0; pointer-events:none}
+
+  @keyframes bounceBack{0%{transform:translate(0,0)}40%{transform:translate(0,-16px)}100%{transform:translate(0,0)}}
+
+  footer{border-top:1px solid var(--border); background:#fff; padding:10px 14px; font-size:clamp(11px,1.8vmin,16px); color:#111; text-align:center;}
+
+  @media (max-width: 900px){
+    .board{ grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>JUEGO DE COLORES</h1>
+    <div class="controls">
+      <span class="pill" id="status">Aciertos: <b>0</b>/<b id="total">0</b></span>
+      <button id="resetBtn">Reset</button>
+      <label class="pill" style="display:flex;align-items:center;gap:8px;">
+        Voz:
+        <select id="voiceSelect" title="Selecciona voz en español"></select>
+      </label>
+    </div>
+  </header>
+
+  <div class="board" id="board">
+    <section class="col">
+      <h2>Arrastra los <b>círculos</b> de colores</h2>
+      <div class="tray" id="tray"></div>
+    </section>
+    <section class="col">
+      <h2>Suéltalos en el <b>círculo</b> con la palabra</h2>
+      <div class="targets" id="targets"></div>
+    </section>
+  </div>
+
+  <footer>
+    Aplicación desarrollada por <b>Miguel Cruz</b>. Para más información
+    <a href="mailto:tcam14203@icloud.com">tcam14203@icloud.com</a>
+  </footer>
+
+  <div id="winOverlay" aria-hidden="true">
+    <div class="face">😊</div>
+    <div class="msg">¡Felicidades! Lo lograste</div>
+    <div class="sub">¿Jugamos otra vez?</div>
+    <button id="winResetBtn">Reset</button>
+  </div>
+
+  <canvas id="confetti"></canvas>
+</div>
+
+<script>
+/* ===== Colores ===== */
+const COLORS = [
+  {key:'rojo',    hex:'#e63946'},
+  {key:'azul',    hex:'#3772ff'},
+  {key:'amarillo',hex:'#ffd166'},
+  {key:'verde',   hex:'#22c55e'},
+  {key:'naranja', hex:'#fb923c'},
+  {key:'morado',  hex:'#8b5cf6'},
+  {key:'rosa',    hex:'#f472b6'},
+  {key:'negro',   hex:'#000000'},
+  {key:'blanco',  hex:'#ecf0f1'},
+  {key:'gris',    hex:'#95a5a6'},
+  {key:'marrón',  hex:'#8d5524'}
+];
+const COLORS_PER_ROUND = 9;
+
+/* ===== Helpers ===== */
+const $ = sel => document.querySelector(sel);
+function shuffle(arr){ const a=arr.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; }
+function ensureAzul(pool){ if(!pool.some(c=>c.key==='azul')) pool[pool.length-1]=COLORS.find(c=>c.key==='azul'); return pool; }
+function luminance(hex){ const c=hex.replace('#',''); const r=parseInt(c.slice(0,2),16)/255, g=parseInt(c.slice(2,4),16)/255, b=parseInt(c.slice(4,6),16)/255; const L=v=> (v<=0.03928? v/12.92: Math.pow((v+0.055)/1.055,2.4)); return 0.2126*L(r)+0.7152*L(g)+0.0722*L(b); }
+function rgbToHex(rgb){ const m = rgb.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i); if(!m) return '#000000'; const r=(+m[1]).toString(16).padStart(2,'0'), g=(+m[2]).toString(16).padStart(2,'0'), b=(+m[3]).toString(16).padStart(2,'0'); return `#${r}${g}${b}`; }
+
+/* ===== Audio ===== */
+let audioCtx=null;
+function setupAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
+function playTada(){ setupAudio(); const now=audioCtx.currentTime; [261.63,329.63,392.00].forEach((f,i)=>{ const o=audioCtx.createOscillator(), g=audioCtx.createGain(); o.type='triangle'; o.frequency.value=f; o.connect(g).connect(audioCtx.destination); const t0=now, dur=0.28+i*0.02; g.gain.setValueAtTime(0,t0); g.gain.linearRampToValueAtTime(0.35,t0+0.03); g.gain.exponentialRampToValueAtTime(0.0001,t0+dur); o.start(t0); o.stop(t0+dur); }); }
+function playFanfare(){
+  setupAudio();
+  const seq = [
+    {t:0.00, f:523.25, d:0.20},
+    {t:0.18, f:659.25, d:0.20},
+    {t:0.36, f:783.99, d:0.22},
+    {t:0.60, f:1046.5, d:0.35},
+    {t:1.00, f:783.99, d:0.22},
+    {t:1.20, f:1046.5, d:0.45}
+  ];
+  const base = audioCtx.currentTime + 0.05;
+  seq.forEach(note=>{
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type='sawtooth'; o.frequency.value = note.f;
+    o.connect(g).connect(audioCtx.destination);
+    g.gain.setValueAtTime(0, base+note.t);
+    g.gain.linearRampToValueAtTime(0.35, base+note.t+0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, base+note.t+note.d);
+    o.start(base+note.t); o.stop(base+note.t+note.d+0.02);
+  });
+}
+
+/* ===== TTS SOLO ESPAÑOL con selector ===== */
+let esVoice = null;
+const voiceSelect = $('#voiceSelect');
+function spanishVoices(){ const all = speechSynthesis.getVoices() || []; return all.filter(v => /^es(-|$)/i.test(v.lang)); }
+function populateVoiceSelect(){
+  if(!('speechSynthesis' in window)) return;
+  const voices = spanishVoices();
+  voiceSelect.innerHTML = '';
+  voices.forEach(v=>{
+    const opt = document.createElement('option');
+    opt.value = v.name;
+    opt.textContent = `${v.name} (${v.lang})`;
+    voiceSelect.appendChild(opt);
+  });
+  const saved = localStorage.getItem('esVoiceName');
+  if(saved && voices.some(v=>v.name===saved)){
+    voiceSelect.value = saved; esVoice = voices.find(v=>v.name===saved);
+  }else{
+    esVoice = voices.find(v=>/es-PR/i.test(v.lang)) || voices.find(v=>/es-MX/i.test(v.lang)) || voices.find(v=>/es-ES/i.test(v.lang)) || voices[0] || null;
+    if(esVoice) voiceSelect.value = esVoice.name;
+  }
+}
+function speakEs(text){
+  if(!('speechSynthesis' in window)) return;
+  if(!esVoice) populateVoiceSelect();
+  const u = new SpeechSynthesisUtterance(text);
+  if(esVoice) u.voice = esVoice;
+  u.lang = (esVoice && esVoice.lang) || 'es-ES';
+  u.rate = 0.95; u.pitch = 1;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+if('speechSynthesis' in window){ speechSynthesis.onvoiceschanged = ()=>{ populateVoiceSelect(); }; }
+voiceSelect?.addEventListener('change', ()=>{
+  const voices = spanishVoices();
+  esVoice = voices.find(v=>v.name===voiceSelect.value) || null;
+  localStorage.setItem('esVoiceName', voiceSelect.value);
+});
+
+/* ===== Confeti ===== */
+const confettiCanvas = document.querySelector('#confetti');
+const cctx = confettiCanvas.getContext('2d');
+function resizeConfetti(){
+  confettiCanvas.width=confettiCanvas.parentElement.clientWidth;
+  confettiCanvas.height=confettiCanvas.parentElement.clientHeight;
+}
+window.addEventListener('resize', resizeConfetti, {passive:true}); resizeConfetti();
+function launchConfetti(bx=null, by=null, count=160){
+  const w=confettiCanvas.width, h=confettiCanvas.height;
+  const ox=(bx??w/2), oy=(by??h/3);
+  const parts=[]; for(let i=0;i<count;i++){ parts.push({x:ox,y:oy,r:Math.random()*7+3,a:Math.random()*Math.PI*2,v:Math.random()*5+3.5,g:0.18+Math.random()*0.12,life:60+Math.random()*35,color:`hsl(${Math.floor(Math.random()*360)} 90% 60%)`}); }
+  let frame=0; (function tick(){ cctx.clearRect(0,0,w,h); parts.forEach(p=>{ p.x+=Math.cos(p.a)*p.v; p.y+=Math.sin(p.a)*p.v + p.g*frame*0.1; p.v*=0.985; p.a+=0.02*(Math.random()-0.5); p.life--; cctx.globalAlpha=Math.max(0,p.life/90); cctx.beginPath(); cctx.arc(p.x,p.y,p.r,0,Math.PI*2); cctx.fillStyle=p.color; cctx.fill(); }); cctx.globalAlpha=1; frame++; if(parts.some(p=>p.life>0)) requestAnimationFrame(tick); })();
+}
+
+/* ===== Tamaño dinámico de tokens para que nunca haya scroll ===== */
+function computeMaxToken(containerWidth, containerHeight, itemCount, maxCols, gap){
+  // Buscamos el mayor token que cabe en un grid de hasta maxCols columnas sin overflow vertical
+  // Probamos de mayor a menor columnas posibles
+  let best = 0;
+  for(let cols = maxCols; cols >= 1; cols--){
+    const rows = Math.ceil(itemCount / cols);
+    // token permitido por ancho:
+    const tokenByW = (containerWidth - gap*(cols-1)) / cols;
+    // token permitido por alto:
+    const tokenByH = (containerHeight - gap*(rows-1)) / rows;
+    const token = Math.floor(Math.min(tokenByW, tokenByH));
+    if(token > best) best = token;
+    if(best > 0) break; // el primero válido ya es el mayor para este esquema descendente
+  }
+  return Math.max(40, Math.min(best, 240)); // límites sanos
+}
+
+function recalcToken(){
+  const tray = document.querySelector('#tray');
+  const targets = document.querySelector('#targets');
+  const gap = parseFloat(getComputedStyle(tray).gap) || 12;
+
+  const trayRect = tray.getBoundingClientRect();
+  const targetsRect = targets.getBoundingClientRect();
+
+  const trayToken = computeMaxToken(trayRect.width, trayRect.height, 9, 3, gap); // 3x3 objetivo
+  // Para targets dejamos que el layout elija columnas (auto-fit), asumimos máximo 5 por fila
+  const targetsToken = computeMaxToken(targetsRect.width, targetsRect.height, 9, 5, gap);
+
+  const token = Math.min(trayToken, targetsToken);
+  document.documentElement.style.setProperty('--token', token + 'px');
+}
+window.addEventListener('resize', recalcToken, {passive:true});
+
+/* ===== Estado/UI ===== */
+const tray = document.querySelector('#tray'), targets = document.querySelector('#targets'), statusEl = document.querySelector('#status'), totalEl = document.querySelector('#total'), resetBtn = document.querySelector('#resetBtn');
+const winOverlay = document.querySelector('#winOverlay');
+const winResetBtn = document.querySelector('#winResetBtn');
+let currentSet = [], placedCount = 0;
+
+function createToken(color){
+  const el = document.createElement('div');
+  el.className = 'token';
+  el.style.background = color.hex;
+  el.dataset.color = color.key;
+  tray.appendChild(el);
+  makeDraggable(el);
+}
+function createTarget(color){
+  const el = document.createElement('div');
+  el.className = 'target';
+  el.dataset.color = color.key;
+  el.innerHTML = `<div class="word">${color.key}</div>`;
+  targets.appendChild(el);
+  return el;
+}
+function updateStatus(){ statusEl.innerHTML = `Aciertos: <b>${placedCount}</b>/<b id="total">${currentSet.length}</b>`; }
+
+function setupRound(){
+  tray.innerHTML=''; targets.innerHTML=''; placedCount=0;
+  let pool = shuffle(COLORS).slice(0, COLORS_PER_ROUND);
+  pool = ensureAzul(pool);
+  currentSet = pool.slice(); totalEl.textContent = currentSet.length.toString();
+
+  // Izquierda orden alfabético (3x3), derecha barajado
+  pool.slice().sort((a,b)=>a.key.localeCompare(b.key,'es')).forEach(c=>createToken(c));
+  shuffle(pool).forEach(c=>createTarget(c));
+  updateStatus();
+  recalcToken();
+
+  targets.addEventListener('click', (e)=>{
+    const t = e.target.closest('.target'); if(!t) return;
+    speakEs(t.dataset.color);
+  }, {once:false});
+
+  winOverlay.style.display = 'none';
+  winOverlay.setAttribute('aria-hidden','true');
+}
+
+/* ===== Drag & Drop ===== */
+function rectsOverlap(r1,r2){ return !(r2.left>r1.right || r2.right<r1.left || r2.top>r1.bottom || r2.bottom<r1.top); }
+
+function makeDraggable(el){
+  let startX=0,startY=0,offsetX=0,offsetY=0,dragging=false;
+  let originParent=null, originIndex=0;
+
+  const onPointerDown = (e)=>{
+    if(el.classList.contains('locked')) return;
+    originParent = el.parentElement;
+    originIndex = Array.from(originParent.children).indexOf(el);
+    const rect = el.getBoundingClientRect();
+    startX = e.clientX; startY = e.clientY; offsetX = startX - rect.left; offsetY = startY - rect.top;
+
+    el.classList.add('dragging');
+    el.style.position='fixed'; el.style.left = rect.left + 'px'; el.style.top  = rect.top  + 'px';
+    el.style.right='auto'; el.style.bottom='auto';
+    document.body.appendChild(el);
+    dragging=true; el.setPointerCapture?.(e.pointerId);
+    document.querySelectorAll('.target').forEach(t=>t.classList.add('hot'));
+  };
+
+  const onPointerMove = (e)=>{
+    if(!dragging) return;
+    el.style.left = (e.clientX - offsetX) + 'px';
+    el.style.top  = (e.clientY - offsetY) + 'px';
+  };
+
+  const onPointerUp = (e)=>{
+    if(!dragging) return;
+    dragging=false; el.releasePointerCapture?.(e.pointerId); el.classList.remove('dragging');
+
+    const tokenRect = el.getBoundingClientRect(); let matchedTarget=null;
+    document.querySelectorAll('.target').forEach(t=>{ const r=t.getBoundingClientRect(); if(rectsOverlap(tokenRect, r)) matchedTarget=t; });
+    document.querySelectorAll('.target').forEach(t=>t.classList.remove('hot'));
+
+    const color = el.dataset.color;
+
+    if(matchedTarget){
+      const want = matchedTarget.dataset.color;
+      if(want===color && !matchedTarget.classList.contains('filled')){
+        lockInto(el, matchedTarget);
+        placedCount++; updateStatus();
+        const center = centerOf(matchedTarget, confettiCanvas);
+        playTada(); speakEs(color);
+        launchConfetti(center.x, center.y, 140);
+        if(placedCount===currentSet.length){
+          setTimeout(()=>{
+            launchConfetti(confettiCanvas.width/2, confettiCanvas.height/2, 300);
+            winOverlay.style.display='flex';
+            winOverlay.setAttribute('aria-hidden','false');
+            playFanfare();
+          }, 250);
+        }
+        return;
+      }
+    }
+    originParent.insertBefore(el, originParent.children[originIndex] || null);
+    el.style.position='relative'; el.style.left='0px'; el.style.top='0px';
+    el.style.animation='bounceBack .4s ease'; setTimeout(()=>{ el.style.animation=''; }, 400);
+  };
+
+  el.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+}
+
+function centerOf(el, canvas){ const r=el.getBoundingClientRect(), cr=canvas.getBoundingClientRect(); return {x:r.left-cr.left+r.width/2, y:r.top-cr.top+r.height/2}; }
+
+function lockInto(token, target){
+  const hex = rgbToHex(getComputedStyle(token).backgroundColor);
+  target.style.setProperty('--fill', hex);
+  target.classList.add('filled');
+
+  const lum = luminance(hex), wordEl = target.querySelector('.word');
+  wordEl.style.color = (lum>0.5)? '#111' : '#fff';
+
+  token.style.transition = 'transform .18s ease, opacity .18s ease';
+  token.style.transform = 'scale(0.85)';
+  token.style.opacity = '0';
+  setTimeout(()=>{ token.remove(); }, 180);
+}
+
+/* ===== Reset ===== */
+function doReset(){
+  setupRound();
+  launchConfetti(confettiCanvas.width-80, 60, 100);
+}
+document.querySelector('#resetBtn').addEventListener('click', doReset);
+document.querySelector('#winResetBtn').addEventListener('click', doReset);
+
+/* ===== Init ===== */
+const init = ()=>{
+  setupRound();
+  populateVoiceSelect();
+  recalcToken();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./service-worker.js');
+  }
+};
+window.addEventListener('DOMContentLoaded', init);
+window.addEventListener('orientationchange', ()=>{ setTimeout(recalcToken, 100); });
+window.addEventListener('touchstart', ()=>{ setupAudio(); }, {once:true, passive:true});
+window.addEventListener('mousedown',  ()=>{ setupAudio(); }, {once:true});
+</script>
+</body>
+</html>
